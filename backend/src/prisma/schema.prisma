@@ -1,0 +1,68 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://prisal.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User Role Enum
+enum UserRole {
+  ADMIN
+  COLLABORATOR
+}
+
+// User Model
+model User {
+  id        String    @id @default(uuid())
+  email     String    @unique
+  password  String // Hashed password
+  role      UserRole  @default(COLLABORATOR)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  projects  Project[] @relation("ProjectCollaborators")
+}
+
+// Project Model
+model Project {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  contentJson String   @default("{}") // GrapesJS internal JSON representation
+  contentHtml String   @default("") // Rendered HTML
+  contentCss  String   @default("") // Rendered CSS
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Explicit one-to-one relation to a Version, identifying the 'latest' one.
+  // The 'latestVersionId' acts as a foreign key to the 'Version' model.
+  latestVersion   Version? @relation("LatestProjectVersion", fields: [latestVersionId], references: [id], onDelete: SetNull)
+  latestVersionId String?  @unique // This ensures only one version can be "latest" for a project at any given time.
+
+  versions      Version[] @relation("ProjectVersions") // All historical versions of this project
+  collaborators User[]    @relation("ProjectCollaborators")
+}
+
+// Version Model
+model Version {
+  id          String   @id @default(uuid())
+  projectId   String
+  project     Project  @relation("ProjectVersions", fields: [projectId], references: [id], onDelete: Cascade)
+  versionName String // e.g., "Initial Draft", "Homepage v1.0", "Auto-save"
+  contentJson String // Snapshot of GrapesJS internal JSON
+  contentHtml String // Snapshot of rendered HTML
+  contentCss  String // Snapshot of rendered CSS
+  createdAt   DateTime @default(now())
+
+  // This is the explicit back-relation for the "LatestProjectVersion".
+  // It refers to the Project that designates THIS version as its latest.
+  // Since Project.latestVersionId is unique, this automatically enforces a 1:1 relation.
+  projectIsLatest Project? @relation("LatestProjectVersion")
+
+  @@unique([projectId, versionName]) // Ensure unique version names within a project
+  @@index([projectId]) // Index for faster lookups by project
+}
